@@ -68,6 +68,11 @@ class FacilityInventory:
             component_materials_copy = self.component_materials.copy()
             component_materials_copy["timestep"] = timestep
             self.transactions.append(component_materials_copy)
+        self.absolute_transactions: List[Dict[str, float]] = []
+        for timestep in range(timesteps):
+            component_materials_copy = self.component_materials.copy()
+            component_materials_copy["timestep"] = timestep
+            self.absolute_transactions.append(component_materials_copy)
         # Populate the deposit-only history with copies of the
         # initialized dictionary from above that has all values set to 0.0
         self.input_transactions: List[Dict[str, float]] = []
@@ -137,6 +142,7 @@ class FacilityInventory:
         # Place this transaction in the history
         timestep = int(timestep)
         self.transactions[timestep][item_name] += quantity
+        self.absolute_transactions[timestep][item_name] += abs(quantity)
 
         # Only if the quantity is an input, attach the transaction to the
         # input transactions table
@@ -180,6 +186,24 @@ class FacilityInventory:
                     component_materials_history_df[column].values
                 )
         cumulative_history['timestep'] = component_materials_history_df['timestep']
+        return cumulative_history
+
+
+    @property
+    def cumulative_absolute_mass_history(self) -> pd.DataFrame:
+        """Calculate cumulative absolute mass transactions across all materials."""
+        transaction_history = pd.DataFrame(self.absolute_transactions)
+        material_columns = [
+            column for column in transaction_history.columns if column != "timestep"
+        ]
+        cumulative_history = pd.DataFrame(
+            {
+                "absolute_mass_values": np.cumsum(
+                    transaction_history[material_columns].sum(axis=1).values
+                ),
+                "timestep": transaction_history["timestep"],
+            }
+        )
         return cumulative_history
 
 
