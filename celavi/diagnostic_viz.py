@@ -74,6 +74,7 @@ class DiagnosticViz:
             visualizations ONLY.
         """
         self.facility_inventories = facility_inventories
+        print(output_plot_filename)
         _name, _ext = str.split(output_plot_filename, ".")
         self.output_plot_filename = f'{_name}_{run}.{_ext}'
         self.keep_cols = keep_cols
@@ -123,6 +124,12 @@ class DiagnosticViz:
                 cumulative_history["timestep"] / self.timestep_per_year
             ) + self.start_year
             cumulative_history["year_floor"] = np.floor(cumulative_history["year"])
+
+            if self.var_name == "material":
+                absolute_mass_history = inventory.cumulative_absolute_mass_history
+                cumulative_history["absolute_mass_values"] = (
+                    absolute_mass_history["absolute_mass_values"].values
+                )
             
             # scale component counts with dictionary from config, if component
             # columns are present
@@ -147,8 +154,11 @@ class DiagnosticViz:
         # Save a raw version of the histories file for debugging
         cumulative_histories_df.to_csv(self.raw_cumulative_histories_file,index=False)
 
+        histories_for_melt = cumulative_histories_df.drop(
+            columns=["absolute_mass_values"], errors="ignore"
+        )
         self.gathered_and_melted_cumulative_histories = (
-            cumulative_histories_df.drop(["timestep", "year_floor", "facility_id"], axis=1)
+            histories_for_melt.drop(["timestep", "year_floor", "facility_id"], axis=1)
             .melt(
                 var_name=self.var_name,
                 value_name=self.value_name,

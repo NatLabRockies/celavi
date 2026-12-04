@@ -394,6 +394,7 @@ class PylcaCelavi:
                         )
 
                         live = res.copy()
+                        live["value"] = live["value"] * quantity
                     elif verbose:
                         logger.warning(
                             "Empty LCA result for %d, %s, %s", original_year, stage, material
