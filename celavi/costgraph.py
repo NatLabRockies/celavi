@@ -303,34 +303,37 @@ class CostGraph:
         lengths = {}
         for tnode in targets:
             try:
-                # Find the shortest path (list of nodes) to terminal node
-                _short_path = nx.astar_path(self.supply_chain, source = source_node, target = tnode)
-                # If this path contains more than one terminal node, continue without saving the path
-                if len([_node for _node in _short_path if _node.split('_')[0] in self.sc_end]) != 1:
-                    continue
-                else:
-                    # If the path contains exactly one terminal node, record the path and its weighted length
-                    short_paths[tnode] = _short_path
-                    # Find the shortest path length to terminal node
-                    lengths[tnode] = nx.path_weight(self.supply_chain, path=short_paths[tnode], weight=crit)
+                # Enumerate unweighted minimum-hop paths, then compare costs, which
+                # may be negative.
+                for _short_path in nx.all_shortest_paths(
+                    self.supply_chain, source=source_node, target=tnode
+                ):
+                    # Ignore paths that pass through another terminal node.
+                    if len(
+                        [
+                            _node
+                            for _node in _short_path
+                            if _node.split("_")[0] in self.sc_end
+                        ]
+                    ) != 1:
+                        continue
+
+                    _path_cost = nx.path_weight(
+                        self.supply_chain, path=_short_path, weight=crit
+                    )
+                    if tnode not in lengths or _path_cost < lengths[tnode]:
+                        short_paths[tnode] = _short_path
+                        lengths[tnode] = _path_cost
             except nx.exception.NetworkXNoPath:
                 if self.verbose > 1: print(f'CostGraph.find_nearest: No path from {source_node} to {tnode}')
                 continue
         
         # return the smallest of all lengths to get to typeofnode
         if len(lengths) > 0:
-            #if self.verbose > 1:
-            # @TODO Replace the verbose if statement to turn this off once debugging is complete
-            # For detailed debugging, save a file of all paths found and their lengths
-            _pathdf = pd.DataFrame([short_paths, lengths]).T
-            _pathdf.rename(columns = {0: 'path', 1: 'length'}, inplace = True)
-            _pathdf['source_node'] = source_node
-
-            with open(f'../celavi-data/_findnearest-{int(self.year)}-paths.csv', "a") as f:
-                _pathdf.to_csv(
-                    f, mode="a", header=f.tell() == 0, index=False, lineterminator="\n"
-                )
-           #pd.DataFrame([short_paths, lengths]).to_csv(f'{source_node}-findnearest-{int(self.year)}-paths.csv', index=False)
+            if self.verbose > 1:
+                # For detailed debugging, save a file of all paths found and their lengths
+                pd.DataFrame([short_paths, lengths]).to_csv(f'{source_node}-findnearest-{int(self.year)}-paths.csv',
+                                                            index=False)
 
             # Print a summary of the paths found
             if self.verbose > 1:
