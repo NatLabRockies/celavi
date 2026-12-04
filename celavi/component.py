@@ -159,6 +159,27 @@ class Component:
             else:
                 self.pathway.append((facility, lifespan, distance, route_id))
 
+    def _apply_path_split(self, env, location, factype, loss_fraction):
+        split_facility = self.context.cost_graph.find_nearest_factype(
+            source_node=location,
+            target_factype=self.split_dict[factype]["facility_1"],
+            crit="dist",
+        )
+        self.move_component_to(
+            env,
+            loc=split_facility[0],
+            amt=loss_fraction,
+            dist=split_facility[1],
+            route_id=split_facility[2],
+        )
+
+        remaining_fraction = 1 - loss_fraction
+        self.count *= remaining_fraction
+        for material in self.mass_tonnes:
+            self.mass_tonnes[material] *= remaining_fraction
+
+        return split_facility
+
     def bol_process(self, env):
         """
         This process starts the first useful lifetime for this component. Since it is
@@ -291,6 +312,13 @@ class Component:
         if self.manuf_facility.split('_')[0] not in self.virgin_manuf_facility_types:
             yield env.timeout(lifespan)
 
+        manuf_factype = self.manuf_facility.split("_")[0]
+        if manuf_factype in self.split_dict:
+            _loss = apply_array_uncertainty(
+                self.split_dict[manuf_factype]["fraction"], self.context.model_run
+            )
+            self._apply_path_split(env, self.manuf_facility, manuf_factype, _loss)
+
         # Increment and decrement intermediate manufacturing facilities
         # Identify pathway from manuf_facility to in_use_facility
         for _fac in nx.astar_path(
@@ -310,6 +338,13 @@ class Component:
             _count.increment_quantity(self.kind, -1.0 * self.count, env.now)
             for material, mass in self.mass_tonnes.items():
                 _mass.increment_quantity(material, -mass, env.now)
+
+            factype = _fac.split("_")[0]
+            if factype in self.split_dict:
+                _loss = apply_array_uncertainty(
+                    self.split_dict[factype]["fraction"], self.context.model_run
+                )
+                self._apply_path_split(env, _fac, factype, _loss)
 
 
         # Component is now in use
@@ -398,7 +433,6 @@ class Component:
                 # component's next step
                 location, lifespan, distance, route_id = self.pathway.popleft()
                 factype = location.split("_")[0]
-                print(f"EOL Factype: {factype}")
                 # If the next step for the component involves material losses,
                 if factype in [key for key in self.split_dict]:
                     # Pull in the mass fraction lost in this step
@@ -428,51 +462,11 @@ class Component:
                     else:
                         self.move_component_from(env, loc=location, amt = _loss)
 
-                    # Locate the closest facility that receives material losses
-                    _split_facility_1 = self.context.cost_graph.find_nearest_factype(
-                        source_node = location,
-                        target_factype = self.split_dict[factype]["facility_1"],
-                        crit = 'dist',
+                    # Send the loss fraction to its configured destination and reduce
+                    # the component that continues along the pathway.
+                    _split_facility_1 = self._apply_path_split(
+                        env, location, factype, _loss
                     )
-
-                    # Move component fractions to [landfill] facility that receives material losses
-                    self.move_component_to(
-                        env,
-                        loc = _split_facility_1[0],
-                        amt = _loss,
-                        dist = _split_facility_1[1],
-                        route_id = _split_facility_1[2],
-                    )
-                    
-                    # Move the rest of the component to the next facility along pathway
-                    if len(self.pathway) > 0:
-
-                        location, lifespan, distance, route_id = self.pathway.popleft()
-                        factype = location.split("_")[0]
-
-                        self.move_component_to(
-                            env,
-                            loc = location,
-                            dist = distance,
-                            route_id = route_id,
-                            amt= 1 - _loss
-                        )
-
-                        # If component is in a facility where it should stay indefinitely, do not
-                        # move the component along.
-                        if factype not in self.split_dict['pass']:
-                            # Wait until the component has spent 'lifespan' timesteps here
-                            yield env.timeout(lifespan)
-    
-                            # Decrement the current facility inventory
-                            # @NOTE Check this statement in case of "Inventory cannot go negative" warnings
-                            self.move_component_from(env,
-                                                     loc = location,
-                                                     amt = 1 - _loss)
-                        
-                        # Update the component's record of its materials and masses by applying
-                        # the mass fraction loss
-                        self.count = (1 - _loss) * self.count
                 
                 # If the component is currently at a facility type noted "pass" (typically
                 # end-of-supply-chain facilities), do nothing b/c the component is staying
